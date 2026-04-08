@@ -1,0 +1,87 @@
+{
+  "contractName": "PredictionBet",
+  "constructorInputs": [
+    {
+      "name": "bettorPkh",
+      "type": "bytes20"
+    },
+    {
+      "name": "adminPkh",
+      "type": "bytes20"
+    },
+    {
+      "name": "expiresAt",
+      "type": "int"
+    },
+    {
+      "name": "positionId",
+      "type": "int"
+    }
+  ],
+  "abi": [
+    {
+      "name": "adminPayout",
+      "inputs": [
+        {
+          "name": "adminPk",
+          "type": "pubkey"
+        },
+        {
+          "name": "adminSig",
+          "type": "sig"
+        }
+      ]
+    },
+    {
+      "name": "refund",
+      "inputs": [
+        {
+          "name": "bettorPk",
+          "type": "pubkey"
+        },
+        {
+          "name": "bettorSig",
+          "type": "sig"
+        }
+      ]
+    }
+  ],
+  "bytecode": "OP_4 OP_PICK OP_0 OP_NUMEQUAL OP_IF OP_3 OP_ROLL OP_0 OP_GREATERTHANOREQUAL OP_VERIFY OP_4 OP_PICK OP_HASH160 OP_ROT OP_EQUALVERIFY OP_4 OP_ROLL OP_4 OP_ROLL OP_CHECKSIG OP_NIP OP_NIP OP_NIP OP_ELSE OP_4 OP_ROLL OP_1 OP_NUMEQUALVERIFY OP_4 OP_PICK OP_HASH160 OP_EQUALVERIFY OP_SWAP 008d27 OP_ADD OP_CHECKLOCKTIMEVERIFY OP_DROP OP_2SWAP OP_CHECKSIG OP_NIP OP_NIP OP_ENDIF",
+  "source": "pragma cashscript >= 0.10.0;\n\n/**\n * CashMarket — PredictionBet\n *\n * Each individual bet is locked in a unique instance of this contract.\n * Funds are held on-chain and cannot be moved without satisfying these rules —\n * enforced by the BCH network, not by the CashMarket server.\n *\n * Parameters (embedded at contract creation, making each address unique):\n *   bettorPkh  — P2PKH hash of the bettor's wallet (20 bytes)\n *   adminPkh   — P2PKH hash of the market admin's key (20 bytes)\n *   expiresAt  — market expiry unix timestamp (for refund grace period)\n *   positionId — DB position ID, ensures address uniqueness even for repeat bets\n *\n * Spending paths:\n *\n *   adminPayout  — Admin executes the payout transaction. The admin collects all\n *                  UTXOs from this market (winning and losing) and pays out\n *                  winners proportionally (minus 2% platform fee). Off-chain DB\n *                  tracks the payout math; the contract enforces that only the\n *                  known admin key can initiate it.\n *\n *   refund       — Bettor reclaims their funds if the market expires without\n *                  being resolved. Enforces a 30-day grace period (2,592,000 s)\n *                  after the market expiry to give the admin time to resolve.\n *                  Only the original bettor can reclaim their specific UTXO.\n */\ncontract PredictionBet(\n    bytes20 bettorPkh,\n    bytes20 adminPkh,\n    int expiresAt,\n    int positionId\n) {\n    /**\n     * Admin sweeps this UTXO as part of the payout transaction.\n     * Only the admin's private key (corresponding to adminPkh) can sign this.\n     * The positionId is anchored here to ensure each bet has a unique P2SH address —\n     * even multiple bets from the same person in the same market go to distinct contracts.\n     */\n    function adminPayout(pubkey adminPk, sig adminSig) {\n        require(positionId >= 0);\n        require(hash160(adminPk) == adminPkh);\n        require(checkSig(adminSig, adminPk));\n    }\n\n    /**\n     * Bettor reclaims their bet if the market was never resolved.\n     * Available only after expiresAt + 30 days (2,592,000 seconds).\n     * Only the original bettor can sign this (no other party can steal their refund).\n     */\n    function refund(pubkey bettorPk, sig bettorSig) {\n        require(hash160(bettorPk) == bettorPkh);\n        require(tx.time >= expiresAt + 2592000);\n        require(checkSig(bettorSig, bettorPk));\n    }\n}\n",
+  "debug": {
+    "bytecode": "5479009c63537a00a2695479a97b88547a547aac77777767547a519d5479a9887c03008d2793b17572ac777768",
+    "sourceMap": "41:4:45:5;;;;;42:16:42:26;;:30::31;:16:::1;:8::33;43:24:43:31:0;;:16::32:1;:36::44:0;:8::46:1;44:25:44:33:0;;:35::42;;:8::45:1;41:4:45:5;;;;52::56::0;;;;53:24:53:32;;:16::33:1;:8::48;54:27:54:36:0;:39::46;:27:::1;:8::48;;55:25:55:44:0;:8::47:1;52:4:56:5;;29:0:57:1",
+    "logs": [],
+    "requires": [
+      {
+        "ip": 13,
+        "line": 42
+      },
+      {
+        "ip": 18,
+        "line": 43
+      },
+      {
+        "ip": 24,
+        "line": 44
+      },
+      {
+        "ip": 35,
+        "line": 53
+      },
+      {
+        "ip": 39,
+        "line": 54
+      },
+      {
+        "ip": 43,
+        "line": 55
+      }
+    ]
+  },
+  "compiler": {
+    "name": "cashc",
+    "version": "0.12.1"
+  },
+  "updatedAt": "2026-04-03T11:01:00.907Z"
+}

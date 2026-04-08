@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "buildCommand": "pnpm -C lib/db build && pnpm -C lib/api-zod build && pnpm -C artifacts/api-server build && pnpm -C artifacts/prediction-market build",
+  "outputDirectory": "artifacts/prediction-market/dist/public",
+  "functions": {
+    "api/[...path].ts": {
+      "includeFiles": "artifacts/api-server/dist/**"
+    }
+  },
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "/api/[...path].ts"
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/index.html"
+    }
+  ]
+}

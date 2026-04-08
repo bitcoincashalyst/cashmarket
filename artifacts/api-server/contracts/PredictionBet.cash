@@ -1,0 +1,63 @@
+pragma cashscript >= 0.10.0;
+
+/**
+ * CashMarket — PredictionBet
+ *
+ * Each individual bet is locked in a unique instance of this contract.
+ * Funds are held on-chain and cannot be moved without satisfying these rules —
+ * enforced by the BCH network, not by the CashMarket server.
+ *
+ * Parameters (embedded at contract creation, making each address unique):
+ *   bettorPkh  — P2PKH hash of the bettor's wallet (20 bytes)
+ *   adminPkh   — P2PKH hash of the market admin's key (20 bytes)
+ *   expiresAt  — market expiry unix timestamp (for refund grace period)
+ *   positionId — DB position ID, ensures address uniqueness even for repeat bets
+ *
+ * Spending paths:
+ *
+ *   adminPayout  — Admin executes the payout transaction. The admin collects all
+ *                  UTXOs from this market (winning and losing) and pays out
+ *                  winners proportionally (minus 2% platform fee). Off-chain DB
+ *                  tracks the payout math; the contract enforces that only the
+ *                  known admin key can initiate it.
+ *
+ *   refund       — Bettor reclaims their funds if the market expires without
+ *                  being resolved. Enforces a 30-day grace period (2,592,000 s)
+ *                  after the market expiry to give the admin time to resolve.
+ *                  Only the original bettor can reclaim their specific UTXO.
+ */
+contract PredictionBet(
+    bytes20 bettorPkh,
+    bytes20 adminPkh,
+    int expiresAt,
+    int positionId
+) {
+    /**
+     * Admin sweeps this UTXO as part of the payout transaction.
+     * Only the admin's private key (corresponding to adminPkh) can sign this.
+     *
+     * Trust model: The contract enforces ONLY that the correct admin key signed
+     * the transaction. Payout distribution (winner selection, 98/2 split) is
+     * computed off-chain by the server. Users must trust the admin to distribute
+     * funds correctly. The refund path is available if the admin never acts.
+     *
+     * positionId is embedded as a constructor parameter (not a function argument).
+     * Its only role is ensuring each bet gets a unique P2SH20 address. It has no
+     * runtime security role in this function.
+     */
+    function adminPayout(pubkey adminPk, sig adminSig) {
+        require(hash160(adminPk) == adminPkh);
+        require(checkSig(adminSig, adminPk));
+    }
+
+    /**
+     * Bettor reclaims their bet if the market was never resolved.
+     * Available only after expiresAt + 30 days (2,592,000 seconds).
+     * Only the original bettor can sign this (no other party can steal their refund).
+     */
+    function refund(pubkey bettorPk, sig bettorSig) {
+        require(hash160(bettorPk) == bettorPkh);
+        require(tx.time >= expiresAt + 2592000);
+        require(checkSig(bettorSig, bettorPk));
+    }
+}

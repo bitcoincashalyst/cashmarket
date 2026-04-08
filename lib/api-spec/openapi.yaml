@@ -1,0 +1,838 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: BCH Prediction Marketplace API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: markets
+    description: Prediction market operations
+  - name: positions
+    description: Betting position operations
+  - name: stats
+    description: Marketplace statistics
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /markets:
+    get:
+      operationId: listMarkets
+      tags: [markets]
+      summary: List all prediction markets
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, resolved, cancelled]
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: List of markets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  markets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Market"
+                  total:
+                    type: integer
+                required: [markets, total]
+    post:
+      operationId: createMarket
+      tags: [markets]
+      summary: Create a new prediction market
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMarketBody"
+      responses:
+        "201":
+          description: Market created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Market"
+        "400":
+          description: Validation error
+
+  /markets/{id}:
+    get:
+      operationId: getMarket
+      tags: [markets]
+      summary: Get a single prediction market
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Market details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Market"
+        "404":
+          description: Not found
+
+  /markets/{id}/resolve:
+    post:
+      operationId: resolveMarket
+      tags: [markets]
+      summary: Resolve a market with an outcome
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveMarketBody"
+      responses:
+        "200":
+          description: Market resolved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Market"
+        "404":
+          description: Not found
+
+  /markets/{id}/payout/retry:
+    post:
+      operationId: retryMarketPayout
+      tags: [markets]
+      summary: Retry the on-chain payout for a resolved market whose payout failed
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Payout executed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  txHash:
+                    type: string
+                  payoutCount:
+                    type: integer
+                  feeSats:
+                    type: integer
+                required: [txHash, payoutCount, feeSats]
+        "400":
+          description: Market not in retryable state
+        "404":
+          description: Not found
+        "502":
+          description: On-chain broadcast failed
+
+  /markets/{id}/cancel:
+    post:
+      operationId: cancelMarket
+      tags: [markets]
+      summary: Cancel a market and refund all bettors (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Market cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Market"
+        "400":
+          description: Market already resolved or cancelled
+        "404":
+          description: Not found
+
+  /markets/{id}/positions:
+    get:
+      operationId: getMarketPositions
+      tags: [markets]
+      summary: Get all positions for a market
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Positions for market
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  positions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Position"
+                required: [positions]
+
+  /positions:
+    get:
+      operationId: listPositions
+      tags: [positions]
+      summary: List all positions (optionally filtered by wallet address)
+      parameters:
+        - name: walletAddress
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: List of positions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  positions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Position"
+                  total:
+                    type: integer
+                required: [positions, total]
+    post:
+      operationId: placePosition
+      tags: [positions]
+      summary: Place a bet (position) on a market
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlacePositionBody"
+      responses:
+        "201":
+          description: Position placed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Position"
+        "400":
+          description: Validation error
+
+  /positions/{id}/confirm:
+    patch:
+      operationId: confirmPosition
+      tags: [positions]
+      summary: Confirm a pending bet with its on-chain transaction hash
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmPositionBody"
+      responses:
+        "200":
+          description: Position confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Position"
+        "400":
+          description: Validation error
+        "404":
+          description: Position not found
+
+  /stats/overview:
+    get:
+      operationId: getStats
+      tags: [stats]
+      summary: Get marketplace overview stats
+      responses:
+        "200":
+          description: Marketplace stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketplaceStats"
+
+  /stats/trending:
+    get:
+      operationId: getTrendingMarkets
+      tags: [stats]
+      summary: Get trending markets by activity
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 5
+      responses:
+        "200":
+          description: Trending markets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  markets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Market"
+                required: [markets]
+
+  /stats/activity:
+    get:
+      operationId: getRecentActivity
+      tags: [stats]
+      summary: Get recent marketplace activity feed
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        "200":
+          description: Recent activity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ActivityEvent"
+                required: [events]
+
+  /notifications:
+    get:
+      operationId: getNotifications
+      tags: [notifications]
+      summary: Get notifications for a wallet address
+      parameters:
+        - name: wallet
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of notifications
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notifications:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Notification"
+                  unreadCount:
+                    type: integer
+                required: [notifications, unreadCount]
+
+  /notifications/read:
+    post:
+      operationId: markNotificationsRead
+      tags: [notifications]
+      summary: Mark specific notifications as read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkReadBody"
+      responses:
+        "200":
+          description: Marked as read
+
+  /notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      tags: [notifications]
+      summary: Mark all notifications as read for a wallet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                wallet:
+                  type: string
+              required: [wallet]
+      responses:
+        "200":
+          description: All marked as read
+
+  /notifications/preferences:
+    get:
+      operationId: getNotificationPreferences
+      tags: [notifications]
+      summary: Get notification preferences for a wallet
+      parameters:
+        - name: wallet
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Notification preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPreferences"
+    put:
+      operationId: updateNotificationPreferences
+      tags: [notifications]
+      summary: Update notification preferences for a wallet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePreferencesBody"
+      responses:
+        "200":
+          description: Updated preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPreferences"
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required: [status]
+
+    Market:
+      type: object
+      properties:
+        id:
+          type: string
+        logoUrl:
+          type: string
+          nullable: true
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        status:
+          type: string
+          enum: [open, resolved, cancelled]
+        outcomeYes:
+          type: string
+          description: Label for YES outcome
+        outcomeNo:
+          type: string
+          description: Label for NO outcome
+        resolvedOutcome:
+          type: string
+          nullable: true
+          enum: [yes, no, null]
+        resolutionCriteria:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        creatorAddress:
+          type: string
+          description: BCH wallet address of market creator
+        contractAddress:
+          type: string
+          nullable: true
+          description: Market admin P2PKH address (admin key reference)
+        payoutTxHash:
+          type: string
+          nullable: true
+          description: On-chain payout transaction hash (set after resolve + sweep)
+        totalVolumeSats:
+          type: integer
+          description: Total BCH volume in satoshis
+        yesPoolSats:
+          type: integer
+          description: BCH in YES pool (satoshis)
+        noPoolSats:
+          type: integer
+          description: BCH in NO pool (satoshis)
+        positionCount:
+          type: integer
+        pricePerShareSats:
+          type: integer
+          description: Price per share in satoshis (entry cost per 1 share)
+        initialYesOdds:
+          type: integer
+          minimum: 1
+          maximum: 99
+          description: Initial YES probability (1-99) set at market creation
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - title
+        - description
+        - category
+        - status
+        - outcomeYes
+        - outcomeNo
+        - resolvedOutcome
+        - resolutionCriteria
+        - expiresAt
+        - resolvedAt
+        - creatorAddress
+        - contractAddress
+        - payoutTxHash
+        - totalVolumeSats
+        - yesPoolSats
+        - noPoolSats
+        - positionCount
+        - pricePerShareSats
+        - initialYesOdds
+        - createdAt
+
+    CreateMarketBody:
+      type: object
+      properties:
+        title:
+          type: string
+        logoUrl:
+          type: string
+          nullable: true
+        description:
+          type: string
+        category:
+          type: string
+        outcomeYes:
+          type: string
+        outcomeNo:
+          type: string
+        resolutionCriteria:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        creatorAddress:
+          type: string
+        initialYesSats:
+          type: integer
+          default: 0
+        initialNoSats:
+          type: integer
+          default: 0
+        pricePerShareSats:
+          type: integer
+          minimum: 546
+          default: 100000
+          description: Price per share in satoshis. 1 share costs this many sats to buy.
+        initialYesOdds:
+          type: integer
+          minimum: 1
+          maximum: 99
+          default: 50
+          description: Initial YES probability displayed before any bets are placed (1-99)
+      required:
+        - title
+        - description
+        - category
+        - outcomeYes
+        - outcomeNo
+        - resolutionCriteria
+        - expiresAt
+        - creatorAddress
+
+    ResolveMarketBody:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum: [yes, no]
+        resolverAddress:
+          type: string
+      required:
+        - outcome
+        - resolverAddress
+
+    Position:
+      type: object
+      properties:
+        id:
+          type: string
+        marketId:
+          type: string
+        walletAddress:
+          type: string
+          description: BCH wallet address of bettor
+        side:
+          type: string
+          enum: [yes, no]
+        amountSats:
+          type: integer
+          description: Amount bet in satoshis
+        txHash:
+          type: string
+          nullable: true
+          description: BCH transaction hash (null until confirmed)
+        contractAddress:
+          type: string
+          nullable: true
+          description: CashScript P2SH20 address this bet is locked in
+        status:
+          type: string
+          enum: [pending, confirmed, claimed, cancelled]
+        potentialPayoutSats:
+          type: integer
+          description: Estimated payout in satoshis
+        createdAt:
+          type: string
+          format: date-time
+        market:
+          $ref: "#/components/schemas/Market"
+          nullable: true
+      required:
+        - id
+        - marketId
+        - walletAddress
+        - side
+        - amountSats
+        - txHash
+        - contractAddress
+        - status
+        - potentialPayoutSats
+        - createdAt
+
+    ConfirmPositionBody:
+      type: object
+      properties:
+        txHash:
+          type: string
+          description: BCH transaction hash after broadcast
+      required:
+        - txHash
+
+    PlacePositionBody:
+      type: object
+      properties:
+        marketId:
+          type: string
+        walletAddress:
+          type: string
+        side:
+          type: string
+          enum: [yes, no]
+        amountSats:
+          type: integer
+        txHash:
+          type: string
+          nullable: true
+      required:
+        - marketId
+        - walletAddress
+        - side
+        - amountSats
+
+    MarketplaceStats:
+      type: object
+      properties:
+        totalMarkets:
+          type: integer
+        openMarkets:
+          type: integer
+        resolvedMarkets:
+          type: integer
+        totalVolumeSats:
+          type: integer
+        totalPositions:
+          type: integer
+        uniqueParticipants:
+          type: integer
+        largestMarketVolumeSats:
+          type: integer
+      required:
+        - totalMarkets
+        - openMarkets
+        - resolvedMarkets
+        - totalVolumeSats
+        - totalPositions
+        - uniqueParticipants
+        - largestMarketVolumeSats
+
+    ActivityEvent:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [market_created, position_placed, market_resolved]
+        marketId:
+          type: string
+        marketTitle:
+          type: string
+        walletAddress:
+          type: string
+          nullable: true
+        side:
+          type: string
+          nullable: true
+          enum: [yes, no, null]
+        amountSats:
+          type: integer
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - type
+        - marketId
+        - marketTitle
+        - createdAt
+
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+        walletAddress:
+          type: string
+        type:
+          type: string
+          enum: [new_market, market_resolved, market_won]
+        title:
+          type: string
+        message:
+          type: string
+        read:
+          type: boolean
+        marketId:
+          type: integer
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - walletAddress
+        - type
+        - title
+        - message
+        - read
+        - createdAt
+
+    NotificationPreferences:
+      type: object
+      properties:
+        walletAddress:
+          type: string
+        newMarkets:
+          type: boolean
+        resolvedMarkets:
+          type: boolean
+        wonMarkets:
+          type: boolean
+      required:
+        - walletAddress
+        - newMarkets
+        - resolvedMarkets
+        - wonMarkets
+
+    UpdatePreferencesBody:
+      type: object
+      properties:
+        wallet:
+          type: string
+        newMarkets:
+          type: boolean
+        resolvedMarkets:
+          type: boolean
+        wonMarkets:
+          type: boolean
+      required:
+        - wallet
+
+    MarkReadBody:
+      type: object
+      properties:
+        wallet:
+          type: string
+        ids:
+          type: array
+          items:
+            type: integer
+      required:
+        - wallet
+        - ids
